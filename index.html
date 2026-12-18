@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>장수군 버스 시간표 및 요금 조회</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Noto Sans KR', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    select::-ms-expand {
+      display: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
+    <div class="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 select-none">
+        <button type="button" onclick="handleBrandIconTap()" class="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white text-lg shadow-sm shrink-0 focus:outline-none">
+          <i class="fa-solid fa-bus"></i>
+        </button>
+        <div>
+          <h1 class="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-tight">장수군 버스 시간표</h1>
+          <p class="text-[11px] text-slate-500 font-semibold">완행 · 직행 시간표 및 요금 안내</p>
+        </div>
+      </div>
+
+      <!-- Manage & Add Buttons (Visible ONLY when logged in) -->
+      <div id="adminHeaderControls" class="hidden items-center gap-1.5 sm:gap-2">
+        <button type="button" onclick="openFirebaseSetupModal()" class="bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-xs px-2.5 sm:px-3 py-2 rounded-xl transition flex items-center gap-1.5 border border-sky-200" title="구글 Firebase 외부 배포 연동">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          <span class="hidden sm:inline">구글 서버연동</span>
+        </button>
+        <button type="button" onclick="openQrModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs px-2.5 sm:px-3 py-2 rounded-xl transition flex items-center gap-1.5 border border-slate-200" title="배포용 QR코드 만들기">
+          <i class="fa-solid fa-qrcode text-emerald-700"></i>
+          <span class="hidden sm:inline">QR코드</span>
+        </button>
+        <button type="button" onclick="openEditorModal(null)" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm px-3 sm:px-3.5 py-2 rounded-xl shadow-xs transition flex items-center gap-1.5">
+          <i class="fa-solid fa-plus"></i>
+          <span>노선 추가/관리</span>
+        </button>
+        <button type="button" onclick="logoutAdminMode()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-2.5 py-2 rounded-xl transition flex items-center gap-1" title="일반 화면으로 나가기">
+          <i class="fa-solid fa-right-from-bracket"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- Admin Mode Active Strip (Hidden for public users) -->
+    <div id="adminStatusBanner" class="hidden bg-amber-400 text-slate-950 text-[11px] font-black py-1 px-4 text-center">
+      <i class="fa-solid fa-shield-halved mr-1"></i> 관리자 편집 모드 실행 중 — 수정 시 모든 이용자 화면에 실시간 반영됩니다.
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="max-w-3xl w-full mx-auto px-4 pt-5 pb-8 flex-1 space-y-5">
+
+    <!-- STEP 1: Category Selection (완행 vs 직행) -->
+    <div class="grid grid-cols-2 gap-3">
+      <button type="button" id="catBtnLocal" onclick="selectCategory('LOCAL')" class="py-3.5 px-4 rounded-2xl font-black text-base transition flex items-center justify-center gap-2 border-2 bg-emerald-600 text-white border-emerald-600 shadow-sm">
+        <i class="fa-solid fa-bus-simple"></i>
+        <span>완행버스</span>
+      </button>
+      <button type="button" id="catBtnExpress" onclick="selectCategory('EXPRESS')" class="py-3.5 px-4 rounded-2xl font-black text-base transition flex items-center justify-center gap-2 border-2 bg-white text-slate-600 border-slate-200 hover:border-blue-300">
+        <i class="fa-solid fa-van-shuttle"></i>
+        <span>직행버스</span>
+      </button>
+    </div>
+
+    <!-- STEP 2: Departure & Arrival Terminal Selection -->
+    <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-xs border border-slate-200 space-y-4">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <!-- Departure Terminal -->
+        <div>
+          <label for="originSelect" class="block text-xs font-extrabold text-slate-500 mb-1.5 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+            출발 터미널
+          </label>
+          <div class="relative">
+            <select id="originSelect" onchange="onOriginChange()" class="w-full appearance-none bg-slate-50 hover:bg-slate-100/80 border-2 border-slate-200 text-slate-900 font-black text-base sm:text-lg rounded-xl px-4 py-3 pr-10 focus:outline-none focus:border-emerald-500 focus:bg-white transition cursor-pointer">
+            </select>
+            <i class="fa-solid fa-chevron-down text-slate-400 text-sm absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          </div>
+        </div>
+
+        <!-- Arrival Terminal -->
+        <div>
+          <label for="destSelect" class="block text-xs font-extrabold text-slate-500 mb-1.5 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-rose-500 inline-block"></span>
+            도착 터미널
+          </label>
+          <div class="relative">
+            <select id="destSelect" onchange="renderCurrentSchedule()" class="w-full appearance-none bg-slate-50 hover:bg-slate-100/80 border-2 border-slate-200 text-slate-900 font-black text-base sm:text-lg rounded-xl px-4 py-3 pr-10 focus:outline-none focus:border-emerald-500 focus:bg-white transition cursor-pointer">
+            </select>
+            <i class="fa-solid fa-chevron-down text-slate-400 text-sm absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Route Chips -->
+      <div class="pt-3 border-t border-slate-100 flex items-center gap-2 overflow-x-auto pb-1">
+        <span class="text-[11px] font-bold text-slate-400 shrink-0">빠른 선택:</span>
+        <div id="quickRouteChips" class="flex items-center gap-1.5 shrink-0"></div>
+      </div>
+    </div>
+
+    <!-- RESULT SECTION -->
+    <div id="resultContainer" class="space-y-4">
+      
+      <!-- Route Header & Fares Card -->
+      <div class="bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div class="flex items-center gap-2.5">
+            <span id="resultCategoryBadge" class="bg-emerald-100 text-emerald-800 text-xs font-black px-2.5 py-1 rounded-lg">완행</span>
+            <h2 id="resultRouteTitle" class="text-xl sm:text-2xl font-black text-slate-900 flex items-center gap-2">
+              <span>장수</span>
+              <i class="fa-solid fa-arrow-right text-slate-400 text-base"></i>
+              <span>장계</span>
+            </h2>
+          </div>
+
+          <button type="button" id="editCurrentRouteBtn" onclick="editCurrentRoute()" class="hidden bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl transition items-center gap-1.5 shadow-xs">
+            <i class="fa-solid fa-pen-to-square text-amber-300"></i>
+            <span>이 노선 바로 수정하기</span>
+          </button>
+        </div>
+
+        <!-- Fares Grid -->
+        <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-center">
+            <span class="text-[11px] sm:text-xs text-slate-500 font-bold block mb-0.5">일반 (성인)</span>
+            <strong id="fareAdult" class="text-lg sm:text-xl font-black text-slate-900">1,000원</strong>
+          </div>
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-center">
+            <span class="text-[11px] sm:text-xs text-slate-500 font-bold block mb-0.5">청소년 (50%)</span>
+            <strong id="fareYouth" class="text-lg sm:text-xl font-black text-emerald-700">500원</strong>
+          </div>
+          <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-center">
+            <span class="text-[11px] sm:text-xs text-slate-500 font-bold block mb-0.5">어린이 (50%)</span>
+            <strong id="fareChild" class="text-lg sm:text-xl font-black text-sky-700">500원</strong>
+          </div>
+        </div>
+
+        <!-- Route Note -->
+        <div class="bg-amber-50/80 border border-amber-200/70 px-3.5 py-2.5 rounded-xl flex items-start gap-2 text-xs sm:text-sm text-amber-900">
+          <i class="fa-solid fa-circle-info text-amber-600 mt-0.5 shrink-0"></i>
+          <span id="routeNoteText" class="font-semibold leading-snug">경유지 및 운행 안내</span>
+        </div>
+      </div>
+
+      <!-- Departure Timetable Card -->
+      <div class="bg-white rounded-2xl p-5 shadow-xs border border-slate-200 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div class="flex items-center gap-2">
+            <i class="fa-regular fa-clock text-emerald-600 text-base"></i>
+            <h3 class="text-base font-black text-slate-900">출발 시간표</h3>
+            <span id="timeCountBadge" class="bg-slate-100 text-slate-600 text-xs px-2 py-0.5 rounded-full font-extrabold">총 0회</span>
+          </div>
+          <div id="firstLastSummary" class="text-xs font-bold text-slate-500">
+            첫차 - · 막차 -
+          </div>
+        </div>
+
+        <!-- Times Grid -->
+        <div id="timesGrid" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5 pt-1">
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Empty State -->
+    <div id="emptyResultState" class="hidden bg-white rounded-2xl p-10 text-center border border-slate-200 space-y-3">
+      <div class="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto text-xl">
+        <i class="fa-solid fa-bus-simple"></i>
+      </div>
+      <div>
+        <p class="font-black text-slate-800">해당 구간의 등록된 시간표가 없습니다.</p>
+        <p id="emptyStateSubText" class="text-xs text-slate-500 mt-1">다른 출발지 또는 도착지를 선택해 주세요.</p>
+      </div>
+      <button type="button" id="emptyStateAddBtn" onclick="openEditorModal(null)" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition inline-flex items-center gap-1.5">
+        <i class="fa-solid fa-plus"></i> 이 노선 새로 추가하기
+      </button>
+    </div>
+
+  </main>
+
+  <!-- Clean Footer -->
+  <footer class="max-w-3xl w-full mx-auto px-4 py-6 mt-2 border-t border-slate-200/80 text-center text-xs text-slate-400 space-y-1">
+    <p class="font-semibold text-slate-500">장수군 농어촌버스 · 시외직행버스 운행정보 안내</p>
+    <p class="text-[11px]">운행 시간 및 요금은 운수사 사정에 따라 일부 변경될 수 있습니다.</p>
+    <div id="footerAdminLogoutWrap" class="hidden pt-2">
+      <button type="button" onclick="logoutAdminMode()" class="text-[11px] text-amber-800 bg-amber-100 hover:bg-amber-200 font-bold px-3 py-1 rounded-lg transition">
+        관리자 모드 종료 (일반 화면으로 보기)
+      </button>
+    </div>
+  </footer>
+
+  <!-- ==================== ADMIN LOGIN MODAL (?admin=1) ==================== -->
+  <div id="adminLoginModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-sm shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-lock text-amber-400"></i>
+          <h3 class="font-black text-base">관리자 인증</h3>
+        </div>
+        <button type="button" onclick="closeAdminLoginModal()" class="text-slate-400 hover:text-white transition">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <form onsubmit="submitAdminLogin(event)" class="p-6 space-y-4">
+        <p class="text-xs text-slate-600 font-medium leading-relaxed">
+          시간표와 요금을 추가·수정하려면 관리자 비밀번호를 입력하세요.<br>
+          <span class="text-slate-400">(초기 비밀번호: <strong class="text-slate-700">1234</strong>)</span>
+        </p>
+        <div>
+          <input type="password" id="adminPasswordInput" placeholder="비밀번호 입력" required
+            class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 py-3 font-black text-center text-lg tracking-widest focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeAdminLoginModal()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-xl text-sm transition">
+            취소
+          </button>
+          <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3 rounded-xl text-sm transition shadow-sm">
+            로그인
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== QR CODE GENERATOR MODAL ==================== -->
+  <div id="qrModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-qrcode text-emerald-400"></i>
+          <h3 class="font-black text-base">배포용 QR코드 만들기</h3>
+        </div>
+        <button type="button" onclick="closeQrModal()" class="text-slate-400 hover:text-white transition">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div class="p-6 space-y-4 text-center">
+        <p class="text-xs text-slate-600 font-medium leading-relaxed text-left bg-slate-50 p-3 rounded-xl border border-slate-200">
+          주민들이 스캔할 <strong>정식 배포 사이트 주소(https://...)</strong>를 입력하세요.<br>
+          <span class="text-rose-600 font-bold">※ 임시 미리보기 주소는 스마트폰에서 열리지 않습니다.</span>
+        </p>
+        <div class="flex gap-1.5">
+          <input type="url" id="qrUrlInput" placeholder="https://내사이트주소.web.app"
+            class="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-emerald-500" />
+          <button type="button" onclick="clearQrUrlInput()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs px-2.5 py-2 rounded-xl shrink-0 transition">
+            지우기
+          </button>
+          <button type="button" onclick="generateQrPreview()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shrink-0 transition">
+            생성
+          </button>
+        </div>
+        <div id="qrPreviewBox" class="bg-white border-2 border-slate-200 rounded-2xl p-5 flex flex-col items-center justify-center min-h-[220px]">
+          <img id="qrImage" src="" alt="QR코드" class="w-44 h-44 object-contain hidden" />
+          <p id="qrPlaceholderText" class="text-xs text-slate-400 font-semibold">배포된 사이트 주소를 입력하고 [생성]을 누르세요.</p>
+          <p id="qrCaptionText" class="text-[11px] font-black text-slate-700 mt-2 hidden">장수군 버스 시간표 · 요금 조회</p>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="downloadQrImage()" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+            <i class="fa-solid fa-download"></i> QR 이미지 저장
+          </button>
+          <button type="button" onclick="closeQrModal()" class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs transition">
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== GOOGLE FIREBASE SETUP MODAL ==================== -->
+  <div id="firebaseSetupModal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-3xl w-full max-w-lg shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="px-6 py-4 bg-sky-900 text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-cloud-arrow-up text-sky-300"></i>
+          <h3 class="font-black text-base">구글 무료 서버(Firebase) 연동 배포</h3>
+        </div>
+        <button type="button" onclick="closeFirebaseSetupModal()" class="text-sky-200 hover:text-white transition">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+      <div class="p-6 space-y-4 overflow-y-auto text-xs text-slate-700">
+        <div class="bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5 leading-relaxed">
+          <p class="font-black text-sky-900 text-sm">📌 평생 무료 공식 홈페이지 만드는 방법</p>
+          <ol class="list-decimal list-inside space-y-1 text-slate-700 font-medium">
+            <li>구글 <strong>Firebase 콘솔</strong>(console.firebase.google.com)에서 무료 프로젝트 생성</li>
+            <li><strong>Firestore Database</strong> 만들기 (테스트 모드)</li>
+            <li>프로젝트 설정(⚙️) → 웹 앱 추가 후 <strong>firebaseConfig</strong> 코드 복사</li>
+            <li>아래 칸에 붙여넣고 <strong>[배포용 index.html 저장]</strong> 클릭 후 Firebase Hosting에 업로드</li>
+          </ol>
+        </div>
+        <div>
+          <label class="block font-extrabold text-slate-800 mb-1.5">Firebase 설정 코드 (firebaseConfig) 붙여넣기</label>
+          <textarea id="firebaseConfigInput" rows="6" placeholder='const firebaseConfig = {
+  apiKey: "AIzaSy...",
+  authDomain: "jangsu-bus.firebaseapp.com",
+  projectId: "jangsu-bus",
+  ...
+};' class="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 font-mono text-[11px] focus:outline-none focus:border-sky-600"></textarea>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <button type="button" onclick="exportConfiguredHtml()" class="flex-1 bg-sky-600 hover:bg-sky-700 text-white font-black py-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5 shadow-sm">
+            <i class="fa-solid fa-file-arrow-down"></i> 구글 서버 연결된 배포용 index.html 저장
+          </button>
+          <button type="button" onclick="closeFirebaseSetupModal()" class="px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-3 rounded-xl text-xs transition">
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ROUTE EDITOR MODAL ==================== -->
+  <div id="editorModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-3 sm:p-5 overflow-y-auto">
+    <div class="bg-white rounded-3xl w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      
+      <!-- Modal Header -->
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <i class="fa-solid fa-pen-ruler text-emerald-400"></i>
+          <h3 class="font-black text-base sm:text-lg">시간표 · 요금 직접 입력 및 수정</h3>
+        </div>
+        <button type="button" onclick="closeEditorModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Modal Mode Tabs -->
+      <div class="flex border-b border-slate-200 bg-slate-50 px-5 pt-2 gap-2 shrink-0">
+        <button type="button" id="modalTabForm" onclick="switchModalTab('FORM')" class="px-4 py-2.5 text-xs sm:text-sm font-black border-b-2 border-emerald-600 text-emerald-700">
+          노선 입력 · 수정
+        </button>
+        <button type="button" id="modalTabList" onclick="switchModalTab('LIST')" class="px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+          전체 노선 목록 (<span id="totalRoutesCount">0</span>)
+        </button>
+        <button type="button" id="modalTabBackup" onclick="switchModalTab('BACKUP')" class="px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+          백업 · 보안
+        </button>
+      </div>
+
+      <!-- Modal Body (Scrollable) -->
+      <div class="p-5 overflow-y-auto flex-1">
+
+        <!-- TAB 1: ADD / EDIT FORM -->
+        <form id="routeEditorForm" onsubmit="handleSaveRoute(event)" class="space-y-4">
+          <input type="hidden" id="editRouteId" value="" />
+
+          <div id="editingStatusBanner" class="hidden bg-emerald-50 border border-emerald-200 text-emerald-900 px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-between">
+            <span><i class="fa-solid fa-pen mr-1.5 text-emerald-600"></i> 기존 노선 수정 중</span>
+            <button type="button" onclick="resetFormToNew()" class="underline text-emerald-700 hover:text-emerald-900">새 노선 등록으로 전환</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-extrabold text-slate-600 mb-1">버스 구분 *</label>
+              <select id="formCat" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-bold focus:outline-none focus:border-emerald-500">
+                <option value="LOCAL">완행버스 (군내)</option>
+                <option value="EXPRESS">직행버스 (시외)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-extrabold text-slate-600 mb-1">출발 터미널 *</label>
+              <input type="text" id="formOrigin" list="terminalSuggestions" placeholder="예: 장수" required
+                class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-bold focus:outline-none focus:border-emerald-500" />
+            </div>
+            <div>
+              <label class="block text-xs font-extrabold text-slate-600 mb-1">도착 터미널 *</label>
+              <input type="text" id="formDest" list="terminalSuggestions" placeholder="예: 천천" required
+                class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-bold focus:outline-none focus:border-emerald-500" />
+            </div>
+          </div>
+
+          <datalist id="terminalSuggestions">
+            <option value="장수"></option>
+            <option value="장계"></option>
+            <option value="번암"></option>
+            <option value="산서"></option>
+            <option value="천천"></option>
+            <option value="계북"></option>
+            <option value="계남"></option>
+            <option value="전주"></option>
+            <option value="남원"></option>
+            <option value="진안"></option>
+            <option value="대전"></option>
+            <option value="서울(남부)"></option>
+          </datalist>
+
+          <!-- Fares Input -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-700">요금 입력 (원)</span>
+              <button type="button" onclick="autoFillDiscountFares()" class="text-[11px] bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold px-2.5 py-1 rounded-lg transition">
+                청소년·어린이(50%) 자동계산
+              </button>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-500 mb-1">일반 (성인)</label>
+                <input type="number" id="formAdult" min="0" step="50" value="1000" required oninput="onAdultFareInput()"
+                  class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-right focus:outline-none focus:border-emerald-500" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-500 mb-1">청소년 (50%)</label>
+                <input type="number" id="formYouth" min="0" step="50" value="500" required
+                  class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-right text-emerald-700 focus:outline-none focus:border-emerald-500" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-500 mb-1">어린이 (50%)</label>
+                <input type="number" id="formChild" min="0" step="50" value="500" required
+                  class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-right text-sky-700 focus:outline-none focus:border-emerald-500" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Departure Times Manager -->
+          <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-extrabold text-slate-700">출발 시간표 및 시간별 경유지 입력 *</label>
+              <span id="chipCountLabel" class="text-[11px] font-bold text-emerald-700">0회 등록됨</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-[auto_1fr_auto] gap-2">
+              <input type="time" id="singleTimePicker" value="08:00"
+                class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-black focus:outline-none focus:border-emerald-500" />
+              <input type="text" id="singleViaInput" placeholder="경유지 (선택사항: 예: 나봄, 진안)"
+                class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold focus:outline-none focus:border-emerald-500" />
+              <button type="button" onclick="addSingleTimeChip()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm px-4 py-2 rounded-xl transition shrink-0">
+                + 시간 추가
+              </button>
+            </div>
+
+            <div class="bg-white border border-slate-200 rounded-xl p-2.5 min-h-[58px]">
+              <p class="text-[11px] text-slate-400 font-semibold mb-2">
+                <i class="fa-solid fa-hand-pointer mr-1"></i> 아래 시간 칩을 클릭하면 해당 시간의 경유지를 바로 수정할 수 있습니다.
+              </p>
+              <div id="formTimeChipsContainer" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div id="chipViaEditBox" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex flex-wrap items-center gap-2">
+              <span id="editingChipTimeLabel" class="font-mono text-xs font-black text-emerald-900 bg-white px-2 py-1 rounded-lg border border-emerald-200">08:00</span>
+              <input type="text" id="editingChipViaInput" placeholder="예: 나봄 경유, 진안 경유 (비우면 삭제)"
+                class="flex-1 min-w-[140px] bg-white border border-emerald-300 rounded-lg px-2.5 py-1 text-xs font-bold focus:outline-none focus:border-emerald-600" />
+              <button type="button" onclick="saveChipViaEdit()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1 rounded-lg transition">
+                적용
+              </button>
+              <button type="button" onclick="closeChipViaEdit()" class="text-slate-500 hover:text-slate-800 text-xs font-bold px-2 py-1">
+                닫기
+              </button>
+            </div>
+
+            <details class="text-xs">
+              <summary class="cursor-pointer font-bold text-slate-500 hover:text-slate-800 select-none">
+                여러 시간 한꺼번에 붙여넣기 (경유지는 괄호 안에 표기)
+              </summary>
+              <div class="mt-2 space-y-2">
+                <textarea id="bulkTimesTextarea" rows="2" placeholder="예: 07:10(나봄), 09:30(진안), 13:00, 17:40(나봄)"
+                  class="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-mono focus:outline-none focus:border-emerald-500"></textarea>
+                <button type="button" onclick="applyBulkTimes()" class="bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs px-3 py-1.5 rounded-lg transition">
+                  입력한 시간 일괄 적용
+                </button>
+              </div>
+            </details>
+          </div>
+
+          <!-- Note -->
+          <div>
+            <label class="block text-xs font-extrabold text-slate-600 mb-1">노선 공통 안내 / 메모</label>
+            <input type="text" id="formNote" placeholder="예: 천천 경유 · 장수~천천 구간 일반 1,000원 단일요금"
+              class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-sm font-medium focus:outline-none focus:border-emerald-500" />
+          </div>
+
+          <!-- Submit Buttons -->
+          <div class="pt-2 flex items-center gap-2.5">
+            <button type="submit" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-black py-3.5 rounded-2xl shadow-sm transition flex items-center justify-center gap-2 text-sm sm:text-base">
+              <i class="fa-solid fa-check"></i>
+              <span>저장하고 시간표 바로 보기</span>
+            </button>
+            <button type="button" id="deleteEditingRouteBtn" onclick="deleteCurrentEditingRoute()" class="hidden bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-bold px-4 py-3.5 rounded-2xl text-sm transition">
+              삭제
+            </button>
+          </div>
+        </form>
+
+        <!-- TAB 2: ALL ROUTES LIST -->
+        <div id="modalListView" class="hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <p class="text-xs text-slate-500 font-semibold">수정할 노선을 선택하세요.</p>
+            <button type="button" onclick="resetFormToNew()" class="bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg">
+              + 새 노선 추가
+            </button>
+          </div>
+          <div id="allRoutesManageList" class="space-y-2"></div>
+        </div>
+
+        <!-- TAB 3: BACKUP / SECURITY -->
+        <div id="modalBackupView" class="hidden space-y-4">
+          <div class="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 space-y-2.5">
+            <h4 class="font-black text-sm text-amber-950"><i class="fa-solid fa-key mr-1.5 text-amber-600"></i>관리자 비밀번호 변경</h4>
+            <div class="flex gap-2">
+              <input type="text" id="newAdminPasswordInput" placeholder="새 비밀번호 입력 (예: 5678)"
+                class="flex-1 bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold focus:outline-none focus:border-amber-600" />
+              <button type="button" onclick="changeAdminPassword()" class="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-4 py-2 rounded-xl transition shrink-0">
+                비밀번호 저장
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2">
+            <h4 class="font-black text-sm text-slate-800">데이터 백업 (파일 내보내기)</h4>
+            <p class="text-xs text-slate-500">직접 입력한 모든 노선 시간표와 요금을 JSON 파일로 저장합니다.</p>
+            <button type="button" onclick="exportRoutesJson()" class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition inline-flex items-center gap-1.5">
+              <i class="fa-solid fa-download"></i> 백업 파일 저장 (.json)
+            </button>
+          </div>
+
+          <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 space-y-2">
+            <h4 class="font-black text-sm text-slate-800">백업 파일 불러오기</h4>
+            <p class="text-xs text-slate-500">저장해둔 JSON 파일을 선택하여 복원합니다.</p>
+            <input type="file" id="importJsonInput" accept=".json" onchange="importRoutesJson(event)"
+              class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer" />
+          </div>
+
+          <div class="bg-rose-50/60 p-4 rounded-2xl border border-rose-200 space-y-2">
+            <h4 class="font-black text-sm text-rose-800">초기 기본 시간표로 되돌리기</h4>
+            <p class="text-xs text-rose-600">수정 내역을 지우고 처음 제공된 장수군 기본 시간표로 초기화합니다.</p>
+            <button type="button" id="resetDefaultBtn" onclick="confirmResetToDefault()" class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">
+              초기 데이터로 복원
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBanner" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-2xl shadow-xl z-50 transition-all duration-300 opacity-0 translate-y-4 pointer-events-none flex items-center gap-2">
+    <i id="toastIcon" class="fa-solid fa-circle-check text-emerald-400"></i>
+    <span id="toastMessage">저장되었습니다.</span>
+  </div>
+
+  <script id="customFirebaseConfigScript">
+    window.__USER_FIREBASE_CONFIG__ = null;
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const DEFAULT_ROUTES = [
+      {
+        id: 'loc_jangsu_janggye',
+        cat: 'LOCAL',
+        origin: '장수',
+        dest: '장계',
+        adult: 1000,
+        youth: 500,
+        child: 500,
+        times: [
+          { time: '06:50', via: '' },
+          { time: '07:40', via: '계남 경유' },
+          { time: '08:30', via: '' },
+          { time: '09:30', via: '' },
+          { time: '10:40', via: '계남 경유' },
+          { time: '11:50', via: '' },
+          { time: '13:10', via: '' },
+          { time: '14:20', via: '계남 경유' },
+          { time: '15:30', via: '' },
+          { time: '16:40', via: '' },
+          { time: '17:50', via: '' },
+          { time: '19:00', via: '' }
+        ],
+        note: '장수군 농어촌버스 단일요금 (청소년·어린이 50% 할인)'
+      },
+      {
+        id: 'loc_janggye_jangsu',
+        cat: 'LOCAL',
+        origin: '장계',
+        dest: '장수',
+        adult: 1000,
+        youth: 500,
+        child: 500,
+        times: [
+          { time: '07:10', via: '' },
+          { time: '08:00', via: '' },
+          { time: '09:00', via: '계남 경유' },
+          { time: '10:10', via: '' },
+          { time: '11:20', via: '' },
+          { time: '12:30', via: '' },
+          { time: '13:50', via: '계남 경유' },
+          { time: '15:00', via: '' },
+          { time: '16:10', via: '' },
+          { time: '17:20', via: '' },
+          { time: '18:30', via: '' },
+          { time: '19:40', via: '' }
+        ],
+        note: '장수군 농어촌버스 단일요금 (청소년·어린이 50% 할인)'
+      },
+      {
+        id: 'loc_jangsu_cheoncheon',
+        cat: 'LOCAL',
+        origin: '장수',
+        dest: '천천',
+        adult: 1000,
+        youth: 500,
+        child: 500,
+        times: [
+          { time: '07:15', via: '나봄 경유' },
+          { time: '09:10', via: '진안 경유' },
+          { time: '11:30', via: '' },
+          { time: '14:00', via: '나봄 경유' },
+          { time: '16:20', via: '진안 경유' },
+          { time: '18:10', via: '' }
+        ],
+        note: '시간대별로 나봄 또는 진안 방면을 경유하니 시간표 하단 표기를 확인하세요.'
+      },
+      {
+        id: 'loc_jangsu_beonam',
+        cat: 'LOCAL',
+        origin: '장수',
+        dest: '번암',
+        adult: 1000,
+        youth: 500,
+        child: 500,
+        times: [
+          { time: '07:20', via: '' },
+          { time: '09:10', via: '동화 경유' },
+          { time: '11:30', via: '' },
+          { time: '14:00', via: '' },
+          { time: '16:20', via: '동화 경유' },
+          { time: '18:10', via: '' }
+        ],
+        note: '장수 출발 → 번암 방면 (장수군 단일요금)'
+      },
+      {
+        id: 'loc_jangsu_sanseo',
+        cat: 'LOCAL',
+        origin: '장수',
+        dest: '산서',
+        adult: 1000,
+        youth: 500,
+        child: 500,
+        times: [
+          { time: '07:00', via: '' },
+          { time: '08:50', via: '오산 경유' },
+          { time: '11:10', via: '' },
+          { time: '13:40', via: '' },
+          { time: '16:00', via: '오산 경유' },
+          { time: '18:20', via: '' }
+        ],
+        note: '장수 출발 → 산서 방면 (장수군 단일요금)'
+      },
+      {
+        id: 'loc_janggye_gyebuk',
+        cat: 'LOCAL',
+        origin: '장계',
+        dest: '계북',
+        adult: 1000,
+        youth: 500,
+        child: 500,
+        times: [
+          { time: '07:30', via: '' },
+          { time: '09:40', via: '토옥동 경유' },
+          { time: '12:10', via: '' },
+          { time: '14:50', via: '' },
+          { time: '17:30', via: '' }
+        ],
+        note: '장계 출발 → 계북 방면 (장수군 단일요금)'
+      },
+      {
+        id: 'exp_jangsu_jeonju',
+        cat: 'EXPRESS',
+        origin: '장수',
+        dest: '전주',
+        adult: 7800,
+        youth: 3900,
+        child: 3900,
+        times: [
+          { time: '07:00', via: '천천·진안 경유' },
+          { time: '08:20', via: '천천·진안 경유' },
+          { time: '09:50', via: '진안 경유' },
+          { time: '11:30', via: '천천·진안 경유' },
+          { time: '13:20', via: '천천·진안 경유' },
+          { time: '15:10', via: '진안 경유' },
+          { time: '17:00', via: '천천·진안 경유' },
+          { time: '18:50', via: '진안 경유' }
+        ],
+        note: '전주시외버스터미널 도착 · 약 1시간 15분 소요'
+      },
+      {
+        id: 'exp_janggye_jeonju',
+        cat: 'EXPRESS',
+        origin: '장계',
+        dest: '전주',
+        adult: 6900,
+        youth: 3450,
+        child: 3450,
+        times: [
+          { time: '07:20', via: '진안 경유' },
+          { time: '08:40', via: '진안 경유' },
+          { time: '10:10', via: '진안 경유' },
+          { time: '11:50', via: '진안 경유' },
+          { time: '13:40', via: '진안 경유' },
+          { time: '15:30', via: '진안 경유' },
+          { time: '17:20', via: '진안 경유' },
+          { time: '19:10', via: '진안 경유' }
+        ],
+        note: '진안 경유 · 전주시외버스터미널 도착'
+      },
+      {
+        id: 'exp_jangsu_namwon',
+        cat: 'EXPRESS',
+        origin: '장수',
+        dest: '남원',
+        adult: 5600,
+        youth: 2800,
+        child: 2800,
+        times: [
+          { time: '07:50', via: '번암 경유' },
+          { time: '10:20', via: '번암 경유' },
+          { time: '13:10', via: '번암 경유' },
+          { time: '15:50', via: '번암 경유' },
+          { time: '18:20', via: '번암 경유' }
+        ],
+        note: '번암 경유 · 남원공용버스터미널 도착'
+      },
+      {
+        id: 'exp_janggye_daejeon',
+        cat: 'EXPRESS',
+        origin: '장계',
+        dest: '대전',
+        adult: 10900,
+        youth: 5450,
+        child: 5450,
+        times: [
+          { time: '08:10', via: '안성·무주 경유' },
+          { time: '11:20', via: '안성·무주 경유' },
+          { time: '14:40', via: '안성·무주 경유' },
+          { time: '17:40', via: '안성·무주 경유' }
+        ],
+        note: '안성·무주 경유 · 대전복합터미널 도착'
+      },
+      {
+        id: 'exp_jangsu_seoul',
+        cat: 'EXPRESS',
+        origin: '장수',
+        dest: '서울(남부)',
+        adult: 23400,
+        youth: 11700,
+        child: 11700,
+        times: [
+          { time: '08:30', via: '장계·무주 경유' },
+          { time: '10:40', via: '장계·무주 경유' },
+          { time: '14:10', via: '장계·무주 경유' },
+          { time: '16:30', via: '장계·무주 경유' }
+        ],
+        note: '장계·무주 경유 · 서울남부터미널 도착 (약 3시간 10분 소요)'
+      }
+    ];
+
+    const STORAGE_KEY = 'jangsu_bus_simple_v2';
+    const ADMIN_PW_STORAGE_KEY = 'jangsu_bus_admin_pw_v1';
+    const DEFAULT_ADMIN_PW = '1234';
+
+    function normalizeTimeEntries(timesArr) {
+      if (!Array.isArray(timesArr)) return [];
+      const mapped = timesArr
+        .map(item => {
+          if (typeof item === 'string') return { time: item.trim(), via: '' };
+          if (item && typeof item === 'object' && item.time) return { time: String(item.time).trim(), via: String(item.via || '').trim() };
+          return null;
+        })
+        .filter(item => item && /^\d{1,2}:\d{2}$/.test(item.time))
+        .map(item => {
+          const [h, m] = item.time.split(':');
+          return { time: `${h.padStart(2, '0')}:${m.padStart(2, '0')}`, via: item.via };
+        });
+      mapped.sort((a, b) => a.time.localeCompare(b.time));
+      return mapped;
+    }
+
+    function normalizeRoutesList(list) {
+      if (!Array.isArray(list)) return JSON.parse(JSON.stringify(DEFAULT_ROUTES));
+      return list.map(r => ({ ...r, times: normalizeTimeEntries(r.times) }));
+    }
+
+    const appState = {
+      routes: [],
+      selectedCategory: 'LOCAL',
+      formTimes: [],
+      editingChipIndex: null,
+      resetConfirmPending: false,
+      isAdmin: false,
+      adminPassword: DEFAULT_ADMIN_PW,
+      cloudEnabled: false,
+      db: null,
+      publicDocRef: null
+    };
+
+    function loadInitialLocalCache() {
+      try {
+        const savedPw = localStorage.getItem(ADMIN_PW_STORAGE_KEY);
+        if (savedPw) appState.adminPassword = savedPw;
+
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            appState.routes = normalizeRoutesList(parsed);
+            return;
+          }
+        }
+      } catch (e) {}
+      appState.routes = normalizeRoutesList(DEFAULT_ROUTES);
+    }
+
+    async function initCloudSync() {
+      try {
+        let firebaseConfig = window.__USER_FIREBASE_CONFIG__;
+        let appId = 'jangsu-bus-public';
+
+        if (!firebaseConfig && typeof __firebase_config !== 'undefined' && __firebase_config) {
+          firebaseConfig = JSON.parse(__firebase_config);
+          if (typeof __app_id !== 'undefined' && __app_id) appId = __app_id;
+        }
+
+        if (!firebaseConfig || !firebaseConfig.apiKey) return;
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        const publicDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'jangsu_bus_config', 'main');
+        appState.db = db;
+        appState.publicDocRef = publicDocRef;
+        appState.cloudEnabled = true;
+
+        onSnapshot(publicDocRef, async (snapshot) => {
+          if (snapshot.exists()) {
+            const data = snapshot.data();
+            if (data.adminPassword) {
+              appState.adminPassword = data.adminPassword;
+              localStorage.setItem(ADMIN_PW_STORAGE_KEY, data.adminPassword);
+            }
+            if (Array.isArray(data.routes) && data.routes.length > 0) {
+              appState.routes = normalizeRoutesList(data.routes);
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.routes));
+
+              const currentOrigin = document.getElementById('originSelect')?.value || null;
+              const currentDest = document.getElementById('destSelect')?.value || null;
+              selectCategory(appState.selectedCategory, currentOrigin, currentDest);
+              if (!document.getElementById('editorModal').classList.contains('hidden')) {
+                renderAllRoutesManageList();
+              }
+            }
+          } else {
+            await persistAllDataToStorage(true);
+          }
+        });
+      } catch (err) {
+        console.warn('Cloud sync fallback to localStorage:', err);
+      }
+    }
+
+    async function persistAllDataToStorage(silent = false) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.routes));
+        localStorage.setItem(ADMIN_PW_STORAGE_KEY, appState.adminPassword);
+      } catch (e) {}
+
+      if (appState.cloudEnabled && appState.publicDocRef) {
+        try {
+          await setDoc(appState.publicDocRef, {
+            routes: appState.routes,
+            adminPassword: appState.adminPassword,
+            updatedAt: Date.now()
+          });
+        } catch (err) {
+          if (!silent) showToast('클라우드 저장 중 오류가 발생했습니다.', true);
+        }
+      }
+    }
+
+    function setAdminMode(active) {
+      appState.isAdmin = active;
+      const headerControls = document.getElementById('adminHeaderControls');
+      const statusBanner = document.getElementById('adminStatusBanner');
+      const editCurrentBtn = document.getElementById('editCurrentRouteBtn');
+      const emptyAddBtn = document.getElementById('emptyStateAddBtn');
+      const emptySubText = document.getElementById('emptyStateSubText');
+      const footerLogoutWrap = document.getElementById('footerAdminLogoutWrap');
+
+      if (active) {
+        sessionStorage.setItem('jangsu_bus_admin_auth_v1', 'true');
+        headerControls.classList.remove('hidden');
+        headerControls.classList.add('flex');
+        statusBanner.classList.remove('hidden');
+        editCurrentBtn.classList.remove('hidden');
+        editCurrentBtn.classList.add('flex');
+        emptyAddBtn.classList.remove('hidden');
+        emptySubText.textContent = '상단의 [노선 추가/관리] 버튼을 눌러 시간표와 요금을 직접 등록해보세요.';
+        footerLogoutWrap.classList.remove('hidden');
+      } else {
+        sessionStorage.removeItem('jangsu_bus_admin_auth_v1');
+        headerControls.classList.add('hidden');
+        headerControls.classList.remove('flex');
+        statusBanner.classList.add('hidden');
+        editCurrentBtn.classList.add('hidden');
+        editCurrentBtn.classList.remove('flex');
+        emptyAddBtn.classList.add('hidden');
+        emptySubText.textContent = '다른 출발지 또는 도착지를 선택해 주세요.';
+        footerLogoutWrap.classList.add('hidden');
+      }
+    }
+
+    function openAdminLoginModal() {
+      const modal = document.getElementById('adminLoginModal');
+      const input = document.getElementById('adminPasswordInput');
+      input.value = '';
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function closeAdminLoginModal() {
+      const modal = document.getElementById('adminLoginModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function submitAdminLogin(e) {
+      e.preventDefault();
+      const inputPw = document.getElementById('adminPasswordInput').value.trim();
+      if (inputPw === appState.adminPassword) {
+        closeAdminLoginModal();
+        setAdminMode(true);
+        showToast('관리자 모드로 로그인되었습니다.');
+      } else {
+        showToast('비밀번호가 일치하지 않습니다.', true);
+        document.getElementById('adminPasswordInput').select();
+      }
+    }
+
+    function logoutAdminMode() {
+      setAdminMode(false);
+      closeEditorModal();
+      closeQrModal();
+      closeFirebaseSetupModal();
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('admin')) {
+        url.searchParams.delete('admin');
+        window.history.replaceState({}, '', url.toString());
+      }
+      showToast('일반 사용자 화면으로 전환되었습니다.');
+    }
+
+    async function changeAdminPassword() {
+      const newPw = document.getElementById('newAdminPasswordInput').value.trim();
+      if (newPw.length < 4) {
+        showToast('비밀번호는 최소 4자리 이상으로 입력하세요.', true);
+        return;
+      }
+      appState.adminPassword = newPw;
+      document.getElementById('newAdminPasswordInput').value = '';
+      await persistAllDataToStorage();
+      showToast('관리자 비밀번호가 변경되었습니다.');
+    }
+
+    function openQrModal() {
+      const modal = document.getElementById('qrModal');
+      const urlInput = document.getElementById('qrUrlInput');
+      const img = document.getElementById('qrImage');
+      const placeholder = document.getElementById('qrPlaceholderText');
+      const caption = document.getElementById('qrCaptionText');
+
+      urlInput.value = '';
+      img.classList.add('hidden');
+      caption.classList.add('hidden');
+      placeholder.classList.remove('hidden');
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => urlInput.focus(), 50);
+    }
+
+    function closeQrModal() {
+      const modal = document.getElementById('qrModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function clearQrUrlInput() {
+      const input = document.getElementById('qrUrlInput');
+      input.value = '';
+      input.focus();
+    }
+
+    function isSandboxOrInvalidUrl(rawUrl) {
+      const lower = rawUrl.toLowerCase();
+      if (!lower.startsWith('http://') && !lower.startsWith('https://')) return true;
+      if ((lower.match(/https?:\/\//g) || []).length > 1) return true;
+      if (lower.includes('usercontent.goog') || lower.includes('localhost') || lower.includes('127.0.0.1')) return true;
+      return false;
+    }
+
+    function generateQrPreview() {
+      const raw = document.getElementById('qrUrlInput').value.trim();
+      if (!raw || isSandboxOrInvalidUrl(raw)) {
+        showToast('정식 배포 인터넷 주소(https://...) 1개만 정확히 입력하세요.', true);
+        return;
+      }
+      const img = document.getElementById('qrImage');
+      const placeholder = document.getElementById('qrPlaceholderText');
+      const caption = document.getElementById('qrCaptionText');
+
+      img.src = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&margin=10&data=${encodeURIComponent(raw)}`;
+      img.classList.remove('hidden');
+      caption.classList.remove('hidden');
+      placeholder.classList.add('hidden');
+    }
+
+    async function downloadQrImage() {
+      const img = document.getElementById('qrImage');
+      if (img.classList.contains('hidden') || !img.src) {
+        showToast('먼저 주소를 입력하고 [생성]을 눌러주세요.', true);
+        return;
+      }
+      try {
+        const res = await fetch(img.src);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = '장수군_버스시간표_QR코드.png';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('QR코드 이미지가 저장되었습니다.');
+      } catch (e) {
+        window.open(img.src, '_blank');
+      }
+    }
+
+    function openFirebaseSetupModal() {
+      const modal = document.getElementById('firebaseSetupModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeFirebaseSetupModal() {
+      const modal = document.getElementById('firebaseSetupModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function exportConfiguredHtml() {
+      const rawText = document.getElementById('firebaseConfigInput').value.trim();
+      const match = rawText.match(/\{[\s\S]*\}/);
+      if (!match) {
+        showToast('firebaseConfig 중괄호({ ... }) 내용을 정확히 붙여넣어 주세요.', true);
+        return;
+      }
+      try {
+        const parsedConfig = (new Function(`return (${match[0]});`))();
+        if (!parsedConfig || !parsedConfig.apiKey || !parsedConfig.projectId) {
+          showToast('apiKey와 projectId가 포함된 설정 코드를 넣어주세요.', true);
+          return;
+        }
+
+        const docClone = document.documentElement.cloneNode(true);
+        const cfgScript = docClone.querySelector('#customFirebaseConfigScript');
+        if (cfgScript) {
+          cfgScript.textContent = `\n    window.__USER_FIREBASE_CONFIG__ = ${JSON.stringify(parsedConfig, null, 2)};\n  `;
+        }
+        const adminControls = docClone.querySelector('#adminHeaderControls');
+        if (adminControls) {
+          adminControls.classList.add('hidden');
+          adminControls.classList.remove('flex');
+        }
+        const statusBanner = docClone.querySelector('#adminStatusBanner');
+        if (statusBanner) statusBanner.classList.add('hidden');
+
+        const fullHtml = '<!DOCTYPE html>\n' + docClone.outerHTML;
+        const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'index.html';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('구글 서버가 연동된 배포용 index.html 파일이 저장되었습니다!');
+      } catch (err) {
+        showToast('설정 코드 형식이 올바르지 않습니다. 다시 확인해 주세요.', true);
+      }
+    }
+
+    function selectCategory(cat, preferredOrigin = null, preferredDest = null) {
+      appState.selectedCategory = cat;
+
+      const btnLocal = document.getElementById('catBtnLocal');
+      const btnExpress = document.getElementById('catBtnExpress');
+
+      if (cat === 'LOCAL') {
+        btnLocal.className = 'py-3.5 px-4 rounded-2xl font-black text-base transition flex items-center justify-center gap-2 border-2 bg-emerald-600 text-white border-emerald-600 shadow-sm';
+        btnExpress.className = 'py-3.5 px-4 rounded-2xl font-black text-base transition flex items-center justify-center gap-2 border-2 bg-white text-slate-600 border-slate-200 hover:border-blue-300';
+      } else {
+        btnExpress.className = 'py-3.5 px-4 rounded-2xl font-black text-base transition flex items-center justify-center gap-2 border-2 bg-blue-600 text-white border-blue-600 shadow-sm';
+        btnLocal.className = 'py-3.5 px-4 rounded-2xl font-black text-base transition flex items-center justify-center gap-2 border-2 bg-white text-slate-600 border-slate-200 hover:border-emerald-300';
+      }
+
+      renderQuickChips();
+      populateOriginDropdown(preferredOrigin, preferredDest);
+    }
+
+    function renderQuickChips() {
+      const container = document.getElementById('quickRouteChips');
+      const routesInCat = appState.routes.filter(r => r.cat === appState.selectedCategory);
+      container.innerHTML = routesInCat.slice(0, 7).map(r => `
+        <button type="button" onclick="jumpToRoute('${escapeHtml(r.origin)}', '${escapeHtml(r.dest)}')"
+          class="text-xs font-bold bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-700 px-2.5 py-1 rounded-lg transition border border-slate-200/80">
+          ${escapeHtml(r.origin)} → ${escapeHtml(r.dest)}
+        </button>
+      `).join('');
+    }
+
+    function jumpToRoute(origin, dest) {
+      const originSelect = document.getElementById('originSelect');
+      originSelect.value = origin;
+      onOriginChange(dest);
+    }
+
+    function populateOriginDropdown(preferredOrigin = null, preferredDest = null) {
+      const routesInCat = appState.routes.filter(r => r.cat === appState.selectedCategory);
+      const origins = [...new Set(routesInCat.map(r => r.origin))];
+
+      const originSelect = document.getElementById('originSelect');
+      if (origins.length === 0) {
+        originSelect.innerHTML = '<option value="">등록된 출발지 없음</option>';
+        document.getElementById('destSelect').innerHTML = '<option value="">등록된 도착지 없음</option>';
+        renderCurrentSchedule();
+        return;
+      }
+
+      originSelect.innerHTML = origins.map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
+      if (preferredOrigin && origins.includes(preferredOrigin)) {
+        originSelect.value = preferredOrigin;
+      }
+      onOriginChange(preferredDest);
+    }
+
+    function onOriginChange(preferredDest = null) {
+      const selectedOrigin = document.getElementById('originSelect').value;
+      const matchingRoutes = appState.routes.filter(
+        r => r.cat === appState.selectedCategory && r.origin === selectedOrigin
+      );
+      const dests = [...new Set(matchingRoutes.map(r => r.dest))];
+
+      const destSelect = document.getElementById('destSelect');
+      if (dests.length === 0) {
+        destSelect.innerHTML = '<option value="">도착지 없음</option>';
+      } else {
+        destSelect.innerHTML = dests.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+        if (preferredDest && dests.includes(preferredDest)) {
+          destSelect.value = preferredDest;
+        }
+      }
+      renderCurrentSchedule();
+    }
+
+    function renderCurrentSchedule() {
+      const origin = document.getElementById('originSelect').value;
+      const dest = document.getElementById('destSelect').value;
+
+      const route = appState.routes.find(
+        r => r.cat === appState.selectedCategory && r.origin === origin && r.dest === dest
+      );
+
+      const resultContainer = document.getElementById('resultContainer');
+      const emptyState = document.getElementById('emptyResultState');
+
+      if (!route) {
+        resultContainer.classList.add('hidden');
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      resultContainer.classList.remove('hidden');
+      emptyState.classList.add('hidden');
+
+      const badge = document.getElementById('resultCategoryBadge');
+      if (route.cat === 'LOCAL') {
+        badge.textContent = '완행';
+        badge.className = 'bg-emerald-100 text-emerald-800 text-xs font-black px-2.5 py-1 rounded-lg';
+      } else {
+        badge.textContent = '직행';
+        badge.className = 'bg-blue-100 text-blue-800 text-xs font-black px-2.5 py-1 rounded-lg';
+      }
+
+      document.getElementById('resultRouteTitle').innerHTML = `
+        <span>${escapeHtml(route.origin)}</span>
+        <i class="fa-solid fa-arrow-right text-slate-400 text-base"></i>
+        <span>${escapeHtml(route.dest)}</span>
+      `;
+
+      document.getElementById('fareAdult').textContent = `${Number(route.adult || 0).toLocaleString()}원`;
+      document.getElementById('fareYouth').textContent = `${Number(route.youth || 0).toLocaleString()}원`;
+      document.getElementById('fareChild').textContent = `${Number(route.child || 0).toLocaleString()}원`;
+
+      document.getElementById('routeNoteText').textContent =
+        route.note && route.note.trim() ? route.note : '별도 안내사항이 없습니다.';
+
+      const sortedTimes = normalizeTimeEntries(route.times);
+      document.getElementById('timeCountBadge').textContent = `총 ${sortedTimes.length}회`;
+
+      const firstLastEl = document.getElementById('firstLastSummary');
+      const timesGrid = document.getElementById('timesGrid');
+
+      if (sortedTimes.length === 0) {
+        firstLastEl.textContent = '운행 시간 미등록';
+        timesGrid.innerHTML = `<div class="col-span-full text-center py-6 text-xs text-slate-400 font-bold">등록된 출발 시간이 없습니다.</div>`;
+      } else {
+        firstLastEl.textContent = `첫차 ${sortedTimes[0].time} · 막차 ${sortedTimes[sortedTimes.length - 1].time}`;
+        timesGrid.innerHTML = sortedTimes.map((item, idx) => {
+          const isFirst = idx === 0;
+          const isLast = idx === sortedTimes.length - 1 && sortedTimes.length > 1;
+          let badgeHtml = '';
+          let cardStyle = 'bg-slate-50 border-slate-200 text-slate-900';
+
+          if (isFirst) {
+            badgeHtml = '<span class="block text-[10px] font-black text-emerald-600 leading-none mb-0.5">첫차</span>';
+            cardStyle = 'bg-emerald-50/70 border-emerald-300 text-emerald-950';
+          } else if (isLast) {
+            badgeHtml = '<span class="block text-[10px] font-black text-rose-600 leading-none mb-0.5">막차</span>';
+            cardStyle = 'bg-rose-50/70 border-rose-300 text-rose-950';
+          }
+
+          const viaHtml = item.via
+            ? `<span class="mt-1 inline-block text-[11px] font-bold text-slate-600 bg-white/90 border border-slate-200/90 px-1.5 py-0.5 rounded-md leading-tight break-keep">${escapeHtml(item.via)}</span>`
+            : '';
+
+          return `
+            <div class="${cardStyle} border-2 rounded-xl py-2.5 px-2 text-center shadow-2xs flex flex-col items-center justify-center min-h-[64px]">
+              ${badgeHtml}
+              <span class="font-mono text-base sm:text-lg font-black tracking-tight leading-tight">${escapeHtml(item.time)}</span>
+              ${viaHtml}
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    function openEditorModal(routeToEdit = null) {
+      if (!appState.isAdmin) {
+        openAdminLoginModal();
+        return;
+      }
+      const modal = document.getElementById('editorModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      switchModalTab('FORM');
+
+      if (routeToEdit) {
+        loadRouteIntoForm(routeToEdit);
+      } else {
+        resetFormToNew();
+      }
+    }
+
+    function closeEditorModal() {
+      const modal = document.getElementById('editorModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      closeChipViaEdit();
+    }
+
+    function editCurrentRoute() {
+      if (!appState.isAdmin) {
+        openAdminLoginModal();
+        return;
+      }
+      const origin = document.getElementById('originSelect').value;
+      const dest = document.getElementById('destSelect').value;
+      const route = appState.routes.find(
+        r => r.cat === appState.selectedCategory && r.origin === origin && r.dest === dest
+      );
+      openEditorModal(route || null);
+    }
+
+    function switchModalTab(tabName) {
+      const formView = document.getElementById('routeEditorForm');
+      const listView = document.getElementById('modalListView');
+      const backupView = document.getElementById('modalBackupView');
+
+      const tabForm = document.getElementById('modalTabForm');
+      const tabList = document.getElementById('modalTabList');
+      const tabBackup = document.getElementById('modalTabBackup');
+
+      const activeTabClass = 'px-4 py-2.5 text-xs sm:text-sm font-black border-b-2 border-emerald-600 text-emerald-700';
+      const inactiveTabClass = 'px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-transparent text-slate-500 hover:text-slate-800';
+
+      formView.classList.add('hidden');
+      listView.classList.add('hidden');
+      backupView.classList.add('hidden');
+
+      tabForm.className = inactiveTabClass;
+      tabList.className = inactiveTabClass;
+      tabBackup.className = inactiveTabClass;
+
+      document.getElementById('totalRoutesCount').textContent = appState.routes.length;
+
+      if (tabName === 'FORM') {
+        formView.classList.remove('hidden');
+        tabForm.className = activeTabClass;
+      } else if (tabName === 'LIST') {
+        listView.classList.remove('hidden');
+        tabList.className = activeTabClass;
+        renderAllRoutesManageList();
+      } else if (tabName === 'BACKUP') {
+        backupView.classList.remove('hidden');
+        tabBackup.className = activeTabClass;
+      }
+    }
+
+    function resetFormToNew() {
+      switchModalTab('FORM');
+      closeChipViaEdit();
+      document.getElementById('editRouteId').value = '';
+      document.getElementById('formCat').value = appState.selectedCategory;
+      document.getElementById('formOrigin').value = '';
+      document.getElementById('formDest').value = '';
+      document.getElementById('formAdult').value = appState.selectedCategory === 'LOCAL' ? 1000 : 5000;
+      document.getElementById('formYouth').value = appState.selectedCategory === 'LOCAL' ? 500 : 2500;
+      document.getElementById('formChild').value = appState.selectedCategory === 'LOCAL' ? 500 : 2500;
+      document.getElementById('formNote').value = '';
+      document.getElementById('bulkTimesTextarea').value = '';
+      document.getElementById('singleViaInput').value = '';
+
+      appState.formTimes = [];
+      renderFormTimeChips();
+
+      document.getElementById('editingStatusBanner').classList.add('hidden');
+      document.getElementById('deleteEditingRouteBtn').classList.add('hidden');
+    }
+
+    function loadRouteIntoForm(route) {
+      switchModalTab('FORM');
+      closeChipViaEdit();
+      document.getElementById('editRouteId').value = route.id;
+      document.getElementById('formCat').value = route.cat;
+      document.getElementById('formOrigin').value = route.origin;
+      document.getElementById('formDest').value = route.dest;
+      document.getElementById('formAdult').value = route.adult;
+      document.getElementById('formYouth').value = route.youth;
+      document.getElementById('formChild').value = route.child;
+      document.getElementById('formNote').value = route.note || '';
+      document.getElementById('bulkTimesTextarea').value = '';
+      document.getElementById('singleViaInput').value = '';
+
+      appState.formTimes = normalizeTimeEntries(route.times);
+      renderFormTimeChips();
+
+      document.getElementById('editingStatusBanner').classList.remove('hidden');
+      document.getElementById('deleteEditingRouteBtn').classList.remove('hidden');
+    }
+
+    function onAdultFareInput() {
+      const adultVal = Number(document.getElementById('formAdult').value) || 0;
+      const halfVal = Math.round((adultVal * 0.5) / 10) * 10;
+      document.getElementById('formYouth').value = halfVal;
+      document.getElementById('formChild').value = halfVal;
+    }
+
+    function autoFillDiscountFares() {
+      const adultVal = Number(document.getElementById('formAdult').value) || 0;
+      const halfVal = Math.round((adultVal * 0.5) / 10) * 10;
+      document.getElementById('formYouth').value = halfVal;
+      document.getElementById('formChild').value = halfVal;
+      showToast('청소년·어린이 요금이 50% 금액으로 자동 입력되었습니다.');
+    }
+
+    function addSingleTimeChip() {
+      const picker = document.getElementById('singleTimePicker');
+      const viaInput = document.getElementById('singleViaInput');
+      const val = picker.value.trim();
+      const viaVal = viaInput.value.trim();
+
+      if (!val) {
+        showToast('추가할 시간을 먼저 선택하세요.', true);
+        return;
+      }
+      appState.formTimes.push({ time: val, via: viaVal });
+      appState.formTimes.sort((a, b) => a.time.localeCompare(b.time));
+      viaInput.value = '';
+      closeChipViaEdit();
+      renderFormTimeChips();
+    }
+
+    function removeTimeChip(index) {
+      appState.formTimes.splice(index, 1);
+      closeChipViaEdit();
+      renderFormTimeChips();
+    }
+
+    function openChipViaEdit(index) {
+      const item = appState.formTimes[index];
+      if (!item) return;
+      appState.editingChipIndex = index;
+      document.getElementById('editingChipTimeLabel').textContent = item.time;
+      const input = document.getElementById('editingChipViaInput');
+      input.value = item.via || '';
+      document.getElementById('chipViaEditBox').classList.remove('hidden');
+      input.focus();
+    }
+
+    function saveChipViaEdit() {
+      if (appState.editingChipIndex === null) return;
+      const item = appState.formTimes[appState.editingChipIndex];
+      if (item) {
+        item.via = document.getElementById('editingChipViaInput').value.trim();
+      }
+      closeChipViaEdit();
+      renderFormTimeChips();
+      showToast('경유지 정보가 반영되었습니다.');
+    }
+
+    function closeChipViaEdit() {
+      appState.editingChipIndex = null;
+      const box = document.getElementById('chipViaEditBox');
+      if (box) box.classList.add('hidden');
+    }
+
+    function parseTimesFromText(rawText) {
+      if (!rawText || !rawText.trim()) return [];
+      const tokenRegex = /(\d{1,2}:\d{2})(?:\s*\(([^)]*)\))?/g;
+      const results = [];
+      let match;
+      while ((match = tokenRegex.exec(rawText)) !== null) {
+        const [h, m] = match[1].split(':');
+        const hh = Number(h);
+        const mm = Number(m);
+        if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+          results.push({
+            time: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
+            via: match[2] ? match[2].trim() : ''
+          });
+        }
+      }
+      return results;
+    }
+
+    function applyBulkTimes() {
+      const raw = document.getElementById('bulkTimesTextarea').value;
+      const extracted = parseTimesFromText(raw);
+      if (extracted.length === 0) {
+        showToast('유효한 시간 형식(예: 07:30, 09:10(나봄))을 입력해 주세요.', true);
+        return;
+      }
+      extracted.forEach(item => appState.formTimes.push(item));
+      appState.formTimes.sort((a, b) => a.time.localeCompare(b.time));
+      document.getElementById('bulkTimesTextarea').value = '';
+      closeChipViaEdit();
+      renderFormTimeChips();
+      showToast(`${extracted.length}개의 출발 시간이 추가되었습니다.`);
+    }
+
+    function renderFormTimeChips() {
+      const container = document.getElementById('formTimeChipsContainer');
+      document.getElementById('chipCountLabel').textContent = `${appState.formTimes.length}회 등록됨`;
+
+      if (appState.formTimes.length === 0) {
+        container.innerHTML = '<span class="text-xs text-slate-400 py-1">위에서 시간과 경유지를 입력해 추가하세요.</span>';
+        return;
+      }
+
+      container.innerHTML = appState.formTimes.map((item, idx) => `
+        <span class="inline-flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 text-emerald-900 font-mono text-xs font-black pl-2.5 pr-1.5 py-1 rounded-lg">
+          <button type="button" onclick="openChipViaEdit(${idx})" class="hover:underline flex items-center gap-1 text-left">
+            <span>${escapeHtml(item.time)}</span>
+            ${item.via ? `<span class="font-sans text-[11px] font-bold text-emerald-700 bg-white px-1.5 py-0.2 rounded border border-emerald-200">${escapeHtml(item.via)}</span>` : ''}
+          </button>
+          <button type="button" onclick="removeTimeChip(${idx})" class="w-4 h-4 rounded-full bg-emerald-200/70 hover:bg-rose-500 hover:text-white flex items-center justify-center text-[10px] transition ml-0.5">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </span>
+      `).join('');
+    }
+
+    async function handleSaveRoute(e) {
+      e.preventDefault();
+
+      const bulkRaw = document.getElementById('bulkTimesTextarea').value;
+      if (bulkRaw.trim()) {
+        const extra = parseTimesFromText(bulkRaw);
+        extra.forEach(item => appState.formTimes.push(item));
+        appState.formTimes.sort((a, b) => a.time.localeCompare(b.time));
+        document.getElementById('bulkTimesTextarea').value = '';
+      }
+
+      const idInput = document.getElementById('editRouteId').value.trim();
+      const cat = document.getElementById('formCat').value;
+      const origin = document.getElementById('formOrigin').value.trim();
+      const dest = document.getElementById('formDest').value.trim();
+      const adult = Math.max(0, Number(document.getElementById('formAdult').value) || 0);
+      const youth = Math.max(0, Number(document.getElementById('formYouth').value) || 0);
+      const child = Math.max(0, Number(document.getElementById('formChild').value) || 0);
+      const note = document.getElementById('formNote').value.trim();
+
+      if (!origin || !dest) {
+        showToast('출발 터미널과 도착 터미널을 모두 입력해 주세요.', true);
+        return;
+      }
+
+      if (appState.formTimes.length === 0) {
+        showToast('출발 시간을 최소 1개 이상 추가해 주세요.', true);
+        return;
+      }
+
+      const sortedTimes = normalizeTimeEntries(appState.formTimes);
+
+      if (idInput) {
+        const idx = appState.routes.findIndex(r => r.id === idInput);
+        if (idx !== -1) {
+          appState.routes[idx] = { ...appState.routes[idx], cat, origin, dest, adult, youth, child, times: sortedTimes, note };
+        }
+      } else {
+        const dupIdx = appState.routes.findIndex(
+          r => r.cat === cat && r.origin === origin && r.dest === dest
+        );
+        if (dupIdx !== -1) {
+          appState.routes[dupIdx] = { ...appState.routes[dupIdx], adult, youth, child, times: sortedTimes, note };
+        } else {
+          appState.routes.unshift({
+            id: 'route_' + Date.now(),
+            cat, origin, dest, adult, youth, child, times: sortedTimes, note
+          });
+        }
+      }
+
+      await persistAllDataToStorage();
+      closeEditorModal();
+      selectCategory(cat, origin, dest);
+      showToast(`${origin} → ${dest} 시간표가 저장되었습니다.`);
+    }
+
+    async function deleteCurrentEditingRoute() {
+      const idInput = document.getElementById('editRouteId').value.trim();
+      if (!idInput) return;
+      appState.routes = appState.routes.filter(r => r.id !== idInput);
+      await persistAllDataToStorage();
+      closeEditorModal();
+      selectCategory(appState.selectedCategory);
+      showToast('노선이 삭제되었습니다.');
+    }
+
+    function renderAllRoutesManageList() {
+      const listEl = document.getElementById('allRoutesManageList');
+      document.getElementById('totalRoutesCount').textContent = appState.routes.length;
+
+      if (appState.routes.length === 0) {
+        listEl.innerHTML = '<p class="text-center text-xs text-slate-400 py-8">등록된 노선이 없습니다.</p>';
+        return;
+      }
+
+      listEl.innerHTML = appState.routes.map(r => {
+        const badge = r.cat === 'LOCAL'
+          ? '<span class="bg-emerald-100 text-emerald-800 text-[11px] font-black px-2 py-0.5 rounded">완행</span>'
+          : '<span class="bg-blue-100 text-blue-800 text-[11px] font-black px-2 py-0.5 rounded">직행</span>';
+        return `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                ${badge}
+                <strong class="text-sm font-black text-slate-900">${escapeHtml(r.origin)} → ${escapeHtml(r.dest)}</strong>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-1 font-semibold">
+                일반 ${Number(r.adult).toLocaleString()}원 · 청소년 ${Number(r.youth).toLocaleString()}원 · 총 ${r.times.length}회 운행
+              </p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="editRouteById('${escapeHtml(r.id)}')" class="bg-white hover:bg-emerald-50 text-emerald-700 border border-slate-200 text-xs font-bold px-3 py-1.5 rounded-lg transition">
+                수정
+              </button>
+              <button type="button" onclick="deleteRouteById('${escapeHtml(r.id)}')" class="bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 text-xs font-bold px-2.5 py-1.5 rounded-lg transition">
+                삭제
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function editRouteById(id) {
+      const found = appState.routes.find(r => r.id === id);
+      if (found) loadRouteIntoForm(found);
+    }
+
+    async function deleteRouteById(id) {
+      appState.routes = appState.routes.filter(r => r.id !== id);
+      await persistAllDataToStorage();
+      renderAllRoutesManageList();
+      selectCategory(appState.selectedCategory);
+      showToast('노선이 삭제되었습니다.');
+    }
+
+    function exportRoutesJson() {
+      const dataStr = JSON.stringify(appState.routes, null, 2);
+      const blob = new Blob([dataStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `장수군_버스시간표_백업_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('백업 파일(.json)을 다운로드했습니다.');
+    }
+
+    function importRoutesJson(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!Array.isArray(parsed) || parsed.length === 0) {
+            showToast('올바른 시간표 백업 파일이 아닙니다.', true);
+            return;
+          }
+          appState.routes = normalizeRoutesList(parsed);
+          await persistAllDataToStorage();
+          selectCategory(appState.selectedCategory);
+          renderAllRoutesManageList();
+          showToast(`${appState.routes.length}개 노선 데이터를 불러왔습니다.`);
+        } catch (err) {
+          showToast('JSON 파일을 읽는 중 오류가 발생했습니다.', true);
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    async function confirmResetToDefault() {
+      const btn = document.getElementById('resetDefaultBtn');
+      if (!appState.resetConfirmPending) {
+        appState.resetConfirmPending = true;
+        btn.textContent = '정말 초기화하려면 한 번 더 클릭하세요';
+        setTimeout(() => {
+          appState.resetConfirmPending = false;
+          if (btn) btn.textContent = '초기 데이터로 복원';
+        }, 4000);
+        return;
+      }
+
+      appState.resetConfirmPending = false;
+      btn.textContent = '초기 데이터로 복원';
+      appState.routes = normalizeRoutesList(DEFAULT_ROUTES);
+      await persistAllDataToStorage();
+      selectCategory('LOCAL');
+      renderAllRoutesManageList();
+      showToast('초기 기본 시간표로 복원되었습니다.');
+    }
+
+    let toastTimer = null;
+    function showToast(msg, isError = false) {
+      const banner = document.getElementById('toastBanner');
+      const icon = document.getElementById('toastIcon');
+      const text = document.getElementById('toastMessage');
+
+      text.textContent = msg;
+      icon.className = isError
+        ? 'fa-solid fa-circle-exclamation text-rose-400'
+        : 'fa-solid fa-circle-check text-emerald-400';
+
+      banner.classList.remove('opacity-0', 'translate-y-4');
+      banner.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.remove('opacity-100', 'translate-y-0');
+        banner.classList.add('opacity-0', 'translate-y-4');
+      }, 2800);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    let brandTapCount = 0;
+    let brandTapTimer = null;
+    function handleBrandIconTap() {
+      if (appState.isAdmin) {
+        openEditorModal(null);
+        return;
+      }
+      brandTapCount++;
+      clearTimeout(brandTapTimer);
+      if (brandTapCount >= 5) {
+        brandTapCount = 0;
+        openAdminLoginModal();
+      } else {
+        brandTapTimer = setTimeout(() => {
+          brandTapCount = 0;
+        }, 1800);
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'E' || e.key === 'e')) {
+        e.preventDefault();
+        if (appState.isAdmin) {
+          openEditorModal(null);
+        } else {
+          openAdminLoginModal();
+        }
+      }
+    });
+
+    window.handleBrandIconTap = handleBrandIconTap;
+    window.selectCategory = selectCategory;
+    window.onOriginChange = onOriginChange;
+    window.renderCurrentSchedule = renderCurrentSchedule;
+    window.jumpToRoute = jumpToRoute;
+    window.openEditorModal = openEditorModal;
+    window.closeEditorModal = closeEditorModal;
+    window.editCurrentRoute = editCurrentRoute;
+    window.switchModalTab = switchModalTab;
+    window.resetFormToNew = resetFormToNew;
+    window.onAdultFareInput = onAdultFareInput;
+    window.autoFillDiscountFares = autoFillDiscountFares;
+    window.addSingleTimeChip = addSingleTimeChip;
+    window.removeTimeChip = removeTimeChip;
+    window.openChipViaEdit = openChipViaEdit;
+    window.saveChipViaEdit = saveChipViaEdit;
+    window.closeChipViaEdit = closeChipViaEdit;
+    window.applyBulkTimes = applyBulkTimes;
+    window.handleSaveRoute = handleSaveRoute;
+    window.deleteCurrentEditingRoute = deleteCurrentEditingRoute;
+    window.editRouteById = editRouteById;
+    window.deleteRouteById = deleteRouteById;
+    window.exportRoutesJson = exportRoutesJson;
+    window.importRoutesJson = importRoutesJson;
+    window.confirmResetToDefault = confirmResetToDefault;
+    window.openAdminLoginModal = openAdminLoginModal;
+    window.closeAdminLoginModal = closeAdminLoginModal;
+    window.submitAdminLogin = submitAdminLogin;
+    window.logoutAdminMode = logoutAdminMode;
+    window.changeAdminPassword = changeAdminPassword;
+    window.openQrModal = openQrModal;
+    window.closeQrModal = closeQrModal;
+    window.clearQrUrlInput = clearQrUrlInput;
+    window.generateQrPreview = generateQrPreview;
+    window.downloadQrImage = downloadQrImage;
+    window.openFirebaseSetupModal = openFirebaseSetupModal;
+    window.closeFirebaseSetupModal = closeFirebaseSetupModal;
+    window.exportConfiguredHtml = exportConfiguredHtml;
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      loadInitialLocalCache();
+      selectCategory('LOCAL');
+
+      const params = new URLSearchParams(window.location.search);
+      const isSessionAuth = sessionStorage.getItem('jangsu_bus_admin_auth_v1') === 'true';
+
+      if (isSessionAuth) {
+        setAdminMode(true);
+      } else {
+        setAdminMode(false);
+        if (params.get('admin') === '1') {
+          openAdminLoginModal();
+        }
+      }
+
+      await initCloudSync();
+    });
+  </script>
+</body>
+</html>
